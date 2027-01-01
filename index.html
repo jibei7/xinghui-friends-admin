@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>星绘·好友版 管理后台</title>
 <style>
-:root{--bg:#090614;--panel:rgba(255,255,255,.055);--panel-strong:rgba(255,255,255,.085);--line:rgba(255,255,255,.1);--line-strong:rgba(190,165,255,.28);--text:#f6f2ff;--muted:#aba0c4;--accent:#b79cff;--accent-strong:#8f6bff;--gold:#f2c777;--ok:#6fe3b4;--warn:#f2c777;--danger:#ff8ea3;--input:rgba(10,7,22,.62);}
+:root{color-scheme:dark;--bg:#090614;--panel:rgba(255,255,255,.055);--panel-strong:rgba(255,255,255,.085);--line:rgba(255,255,255,.1);--line-strong:rgba(190,165,255,.28);--text:#f6f2ff;--muted:#aba0c4;--accent:#b79cff;--accent-strong:#8f6bff;--gold:#f2c777;--ok:#6fe3b4;--warn:#f2c777;--danger:#ff8ea3;--input:rgba(10,7,22,.62);}
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;scrollbar-width:none;-ms-overflow-style:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar{display:none;width:0;height:0}
 body{background:radial-gradient(900px 520px at 12% -8%,rgba(124,86,255,.28),transparent 62%),radial-gradient(880px 520px at 95% 0%,rgba(242,199,119,.12),transparent 55%),radial-gradient(700px 640px at 60% 108%,rgba(95,62,210,.2),transparent 65%),#090614;min-height:100vh}
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
@@ -124,6 +125,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
 .empty{padding:30px 18px;text-align:center;color:var(--muted);font-size:12.5px}
 .user-quota{font-weight:700;color:#f4e7ff}
 .user-quota small{font-weight:400;color:var(--muted);font-size:10.5px;margin-left:2px}
+.quota-alloc{display:block;margin-top:2px;font-size:10.5px;font-weight:400;color:var(--muted)}
 
 .modal-overlay{position:fixed;inset:0;background:rgba(4,2,12,.66);backdrop-filter:blur(7px);display:grid;place-items:center;padding:20px;z-index:50;animation:fadeIn .16s ease}
 .modal{width:min(520px,100%);max-height:min(86vh,760px);overflow:auto;border-radius:22px;border:1px solid var(--line-strong);background:linear-gradient(165deg,#1b1431,#110c22 68%);box-shadow:0 30px 90px rgba(0,0,0,.55);padding:22px;animation:popIn .18s ease}
@@ -135,6 +137,9 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
 .ledger-table{width:100%;min-width:560px}
 .ledger-table td,.ledger-table th{padding:9px 10px;font-size:11.5px}
 .ledger-scroll{max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.modal,.picker-list,.table-wrap,.ledger-scroll,.nav{scrollbar-width:none;-ms-overflow-style:none}
+.modal::-webkit-scrollbar,.picker-list::-webkit-scrollbar,.table-wrap::-webkit-scrollbar,.ledger-scroll::-webkit-scrollbar,.nav::-webkit-scrollbar{display:none;width:0;height:0}
+.modal{overscroll-behavior:contain}
 .amount-plus{color:var(--ok)}
 .amount-minus{color:var(--danger)}
 .toast-wrap{position:fixed;top:18px;right:18px;z-index:80;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
@@ -398,7 +403,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     var titles = {
       channels: ['渠道配置', '管理文本、生图、视频、音频四个上游 API 渠道与密钥'],
       models: ['模型与额度', '设置开放给好友的模型、显示名与每次调用扣除的额度'],
-      users: ['用户管理', '创建好友账号、发放或扣减额度、停用账号并查看额度流水']
+      users: ['用户管理', '创建好友账号、发放或扣减额度、重置额度、停用账号并查看额度流水']
     };
     var meta = titles[view] || titles.channels;
     $('view-title').textContent = meta[0];
@@ -932,6 +937,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       var actions = '';
       if (!isAdmin) {
         actions = '<button type="button" class="btn sm" data-user-quota="' + esc(u.id) + '">调整额度</button>' +
+          '<button type="button" class="btn sm" data-user-quota-reset="' + esc(u.id) + '">重置额度</button>' +
           '<button type="button" class="btn sm" data-user-ledger="' + esc(u.id) + '">流水</button>' +
           '<button type="button" class="btn sm" data-user-password="' + esc(u.id) + '">重置密码</button>' +
           '<button type="button" class="btn sm" data-user-status="' + esc(u.id) + '">' + (u.disabled ? '启用' : '停用') + '</button>' +
@@ -943,16 +949,18 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
         '<td><strong>' + esc(u.username) + '</strong>' + (isAdmin ? ' <span class="pill gold">管理员</span>' : '') + '</td>' +
         '<td>' + esc(u.display_name || '-') + '</td>' +
         '<td>' + (u.disabled ? '<span class="pill danger">已停用</span>' : '<span class="pill ok">正常</span>') + '</td>' +
-        '<td class="user-quota">' + fmtNum(u.balance) + '<small>额度</small></td>' +
+        '<td class="user-quota">' + fmtNum(u.balance) + '<small>余额</small>' +
+          (isAdmin ? '' : '<span class="quota-alloc">分配额度 ' + fmtNum(u.allocated_quota || 0) + '</span>') + '</td>' +
         '<td>' + fmtTime(u.created_at) + '</td>' +
         '<td><div class="actions">' + actions + '</div></td>' +
         '</tr>';
     }
-    var html = '<div class="view-head"><div class="hint">好友只能通过你创建的账号登录，不支持自助注册。额度可按正数发放、负数扣减。</div><button type="button" class="btn primary" id="add-user-btn">+ 新建账号</button></div>' +
-      '<div class="table-wrap">' + (rows ? '<table><thead><tr><th>用户名</th><th>显示名称</th><th>状态</th><th>余额</th><th>创建时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="empty">还没有好友账号。点击右上角「新建账号」创建第一个账号并发放额度。</div>') + '</div>';
+    var html = '<div class="view-head"><div class="hint">好友只能通过你创建的账号登录，不支持自助注册。额度可按正数发放、负数扣减；重置额度会把余额恢复到设定的分配额度。</div><button type="button" class="btn primary" id="add-user-btn">+ 新建账号</button></div>' +
+      '<div class="table-wrap">' + (rows ? '<table><thead><tr><th>用户名</th><th>显示名称</th><th>状态</th><th>余额 / 分配额度</th><th>创建时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="empty">还没有好友账号。点击右上角「新建账号」创建第一个账号并发放额度。</div>') + '</div>';
     $('view-users').innerHTML = html;
     $('add-user-btn').addEventListener('click', openCreateUserModal);
     bindUserAction('data-user-quota', openQuotaModal);
+    bindUserAction('data-user-quota-reset', openResetQuotaModal);
     bindUserAction('data-user-ledger', openLedgerModal);
     bindUserAction('data-user-password', openPasswordModal);
     bindUserAction('data-user-status', toggleUserStatus);
@@ -1007,7 +1015,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     var u = getUser(id);
     if (!u) return;
     openModal(
-      '<h2>调整额度</h2><p class="modal-sub">' + esc(u.username) + ' 当前余额：<strong>' + fmtNum(u.balance) + '</strong>。输入正数发放额度，输入负数扣减额度。</p>' +
+      '<h2>调整额度</h2><p class="modal-sub">' + esc(u.username) + ' 当前余额：<strong>' + fmtNum(u.balance) + '</strong>，分配额度：<strong>' + fmtNum(u.allocated_quota || 0) + '</strong>。输入正数发放额度，输入负数扣减额度，分配额度会同步增减。</p>' +
       '<form id="quota-form">' +
         '<label class="field"><span>增减数额</span><input name="amount" type="number" step="0.0001" placeholder="例如 100 或 -10" required></label>' +
         '<label class="field"><span>备注</span><input name="note" placeholder="例如 活动赠送 / 预扣修正"></label>' +
@@ -1024,6 +1032,33 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
         return loadOverview();
       }).catch(function (err) {
         toast(err.message || '调整失败', 'err');
+        btn.disabled = false;
+      });
+    });
+  }
+
+  function openResetQuotaModal(id) {
+    var u = getUser(id);
+    if (!u) return;
+    openModal(
+      '<h2>重置额度</h2><p class="modal-sub">将 ' + esc(u.username) + ' 的余额重置为设定的分配额度。当前余额：<strong>' + fmtNum(u.balance) + '</strong>。</p>' +
+      '<form id="quota-reset-form">' +
+        '<label class="field"><span>分配额度</span><input name="quota" type="number" min="0" step="0.0001" value="' + esc(fmtNum(u.allocated_quota || 0)) + '" required><small>确认后余额会立即恢复为该数值，并记录一条重置额度流水。</small></label>' +
+        '<div class="modal-actions"><button type="button" class="btn ghost" data-modal-cancel>取消</button><button type="submit" class="btn primary" id="quota-reset-submit">确认重置</button></div>' +
+      '</form>', false);
+    $('quota-reset-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var form = this;
+      var btn = $('quota-reset-submit');
+      var quota = Number(form.querySelector('[name="quota"]').value);
+      if (!isFinite(quota) || quota < 0) { toast('分配额度必须是非负数字', 'err'); return; }
+      btn.disabled = true;
+      api('/users/' + id + '/quota-reset', { method: 'POST', body: { quota: quota, note: '管理员重置额度' } }).then(function () {
+        closeModal();
+        toast('额度已重置为 ' + fmtNum(quota));
+        return loadOverview();
+      }).catch(function (err) {
+        toast(err.message || '重置失败', 'err');
         btn.disabled = false;
       });
     });
@@ -1079,13 +1114,14 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     if (kind === 'refund') return '退款';
     if (kind === 'grant') return '发放';
     if (kind === 'adjust') return '调整';
+    if (kind === 'reset') return '重置额度';
     return kind || '-';
   }
 
   function openLedgerModal(id) {
     var u = getUser(id);
     if (!u) return;
-    openModal('<h2>' + esc(u.username) + ' 的额度流水</h2><p class="modal-sub">最近 100 条扣费、退款、发放与调整记录。</p><div id="ledger-body"><div class="empty">加载中…</div></div><div class="modal-actions"><button type="button" class="btn ghost" data-modal-cancel>关闭</button></div>', true);
+    openModal('<h2>' + esc(u.username) + ' 的额度流水</h2><p class="modal-sub">最近 100 条扣费、退款、发放、调整与重置记录。</p><div id="ledger-body"><div class="empty">加载中…</div></div><div class="modal-actions"><button type="button" class="btn ghost" data-modal-cancel>关闭</button></div>', true);
     api('/users/' + id + '/ledger?limit=100').then(function (data) {
       var body = $('ledger-body');
       if (!body) return;
