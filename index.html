@@ -434,6 +434,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       var draft = state.channelDrafts[ch.kind];
       var baseUrlValue = draft ? draft.base_url : ch.base_url;
       var enabledChecked = draft ? draft.enabled : ch.enabled;
+      var listFormatValue = draft ? draft.list_format : (ch.list_format === 'gemini' ? 'gemini' : 'openai');
       var apiKeyValue = draft ? draft.api_key : '';
       var placeholder = ch.has_key ? ('已保存 ••••' + ch.key_last4 + '（留空保持不变）') : '请输入 API Key';
       var test = state.testResults[ch.kind];
@@ -450,7 +451,8 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
         '<span class="status ' + st.cls + '">' + st.text + '</span></div>' +
         '<label class="field"><span>接口地址（Base URL）</span><input name="base_url" type="url" value="' + esc(baseUrlValue) + '" placeholder="https://api.example.com/v1" autocomplete="off"></label>' +
         '<label class="field"><span>API Key</span><input name="api_key" type="password" value="' + esc(apiKeyValue) + '" placeholder="' + esc(placeholder) + '" autocomplete="new-password"></label>' +
-        '<div class="channel-actions"><label class="switch"><input type="checkbox" name="enabled"' + (enabledChecked ? ' checked' : '') + '>启用该渠道</label><span class="channel-meta">OpenAI 兼容接口 · Bearer 鉴权</span></div>' +
+        '<label class="field"><span>模型列表格式</span><select name="list_format"><option value="openai"' + (listFormatValue === 'openai' ? ' selected' : '') + '>/v1/models · OpenAI 格式（默认）</option><option value="gemini"' + (listFormatValue === 'gemini' ? ' selected' : '') + '>/v1beta/models · Gemini 格式</option></select><small>与公共版一致：OpenAI 格式自动请求 /v1/models，Gemini 格式请求 /v1beta/models；接口地址不带 /v1 时会自动补全。</small></label>' +
+        '<div class="channel-actions"><label class="switch"><input type="checkbox" name="enabled"' + (enabledChecked ? ' checked' : '') + '>启用该渠道</label><span class="channel-meta">拉取模型与转发请求共用同一地址规则</span></div>' +
         '<div class="channel-actions"><button type="submit" class="btn primary" data-save-kind="' + esc(ch.kind) + '">保存配置</button><button type="button" class="btn" data-pull-kind="' + esc(ch.kind) + '">自动拉取模型</button><button type="button" class="btn" data-test-kind="' + esc(ch.kind) + '">测试连接</button></div>' +
         testHtml +
         '</form>';
@@ -494,12 +496,13 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     return {
       base_url: form.querySelector('[name="base_url"]').value.trim(),
       api_key: form.querySelector('[name="api_key"]').value.trim(),
-      enabled: form.querySelector('[name="enabled"]').checked
+      enabled: form.querySelector('[name="enabled"]').checked,
+      list_format: form.querySelector('[name="list_format"]').value
     };
   }
 
   function rememberChannelDraft(kind, values) {
-    state.channelDrafts[kind] = { base_url: values.base_url, api_key: values.api_key, enabled: values.enabled };
+    state.channelDrafts[kind] = { base_url: values.base_url, api_key: values.api_key, enabled: values.enabled, list_format: values.list_format };
   }
 
   function saveChannelForm(form) {
@@ -507,7 +510,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     var values = channelFormValues(kind);
     if (!values) return;
     rememberChannelDraft(kind, values);
-    var body = { base_url: values.base_url, enabled: values.enabled };
+    var body = { base_url: values.base_url, enabled: values.enabled, list_format: values.list_format };
     if (values.api_key) body.api_key = values.api_key;
     var buttons = form.querySelectorAll('button');
     for (var i = 0; i < buttons.length; i++) buttons[i].disabled = true;
@@ -525,7 +528,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     var values = channelFormValues(kind);
     if (!values) return;
     rememberChannelDraft(kind, values);
-    var body = { base_url: values.base_url };
+    var body = { base_url: values.base_url, list_format: values.list_format };
     if (values.api_key) body.api_key = values.api_key;
     state.testResults[kind] = { pending: true };
     var btn = document.querySelector('[data-test-kind="' + kind + '"]');
@@ -547,7 +550,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     if (!values) return;
     rememberChannelDraft(kind, values);
     if (!values.base_url) { toast('请先填写接口地址', 'err'); return; }
-    var body = { base_url: values.base_url };
+    var body = { base_url: values.base_url, list_format: values.list_format };
     if (values.api_key) body.api_key = values.api_key;
     var btn = document.querySelector('[data-pull-kind="' + kind + '"]');
     if (btn) { btn.disabled = true; btn.textContent = '拉取中…'; }
@@ -558,7 +561,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       if (!pulled.length) throw new Error('连接成功，但上游没有返回可用模型');
       state.testResults[kind] = res;
       state.pulledModels[kind] = pulled;
-      var saveBody = { base_url: values.base_url, enabled: values.enabled };
+      var saveBody = { base_url: values.base_url, enabled: values.enabled, list_format: values.list_format };
       if (values.api_key) saveBody.api_key = values.api_key;
       return api('/channels/' + kind, { method: 'PUT', body: saveBody });
     }).then(function () {
@@ -583,7 +586,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       return;
     }
     toast('正在从「' + (ch.label || KIND_LABELS[kind]) + '」拉取模型…');
-    api('/channels/' + kind + '/test', { method: 'POST', body: {} }).then(function (res) {
+    api('/channels/' + kind + '/test', { method: 'POST', body: { list_format: ch.list_format || 'openai' } }).then(function (res) {
       if (!res.ok) throw new Error(res.message || '拉取模型失败');
       state.pulledModels[kind] = res.models || [];
       if (!state.pulledModels[kind].length) throw new Error('该渠道没有返回可用模型');
@@ -871,7 +874,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
           status.textContent = '正在自动拉取模型列表…';
           idSelect.disabled = true;
           refresh.disabled = true;
-          api('/channels/' + k + '/test', { method: 'POST', body: {} }).then(function (res) {
+          api('/channels/' + k + '/test', { method: 'POST', body: { list_format: ch.list_format || 'openai' } }).then(function (res) {
             if (kindSelect.value !== k) return;
             if (!res.ok) throw new Error(res.message || '自动拉取失败');
             state.pulledModels[k] = res.models || [];
