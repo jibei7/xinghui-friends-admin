@@ -88,6 +88,25 @@ button{cursor:pointer}
 .model-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
 .model-chip{padding:3px 7px;border-radius:7px;border:1px solid rgba(183,156,255,.22);background:rgba(183,156,255,.1);color:#d9ccff;font-size:10.5px;cursor:pointer}
 .model-chip:hover{background:rgba(183,156,255,.2)}
+.picker-toolbar{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap}
+.picker-toolbar input[type=search]{flex:1;min-width:180px;padding:9px 12px;border-radius:11px;border:1px solid var(--line);background:var(--input);color:var(--text);outline:none}
+.picker-toolbar input[type=search]:focus{border-color:var(--accent)}
+.picker-list{max-height:min(42vh,360px);overflow:auto;border:1px solid var(--line);border-radius:14px;background:rgba(10,7,22,.45)}
+.picker-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.055);font-size:12.5px;cursor:pointer}
+.picker-row:last-child{border-bottom:0}
+.picker-row:hover{background:rgba(255,255,255,.04)}
+.picker-row.is-added{opacity:.62;cursor:default}
+.picker-row input{accent-color:#9878ff;width:15px;height:15px;flex:none}
+.picker-row .model-id{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-empty{padding:22px;text-align:center;color:var(--muted);font-size:12px}
+.picker-note{margin:12px 0 0;font-size:11.5px;color:var(--muted);line-height:1.55}
+.model-id-tools{display:flex;gap:8px;align-items:center;margin-top:2px;flex-wrap:wrap}
+.model-id-tools small{font-size:11px;color:var(--muted);line-height:1.45}
+.channel-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:6px}
+.channel-choice button{padding:13px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--text);text-align:left;font-size:12.5px;font-weight:600}
+.channel-choice button:hover:not(:disabled){border-color:var(--line-strong);background:rgba(255,255,255,.07)}
+.channel-choice button:disabled{opacity:.5;cursor:default}
+.channel-choice small{display:block;margin-top:4px;font-size:11px;font-weight:400;color:var(--muted)}
 
 .table-wrap{border-radius:18px;border:1px solid var(--line);background:rgba(255,255,255,.045);overflow:auto;backdrop-filter:blur(16px)}
 table{width:100%;border-collapse:collapse;min-width:620px}
@@ -200,6 +219,8 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     overview: null,
     view: 'channels',
     testResults: {},
+    channelDrafts: {},
+    pulledModels: {},
     editingModel: null
   };
 
@@ -410,14 +431,16 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       for (var m = 0; m < models.length; m++) {
         if (models[m].modes && models[m].modes[0] === ch.kind) count++;
       }
+      var draft = state.channelDrafts[ch.kind];
+      var baseUrlValue = draft ? draft.base_url : ch.base_url;
+      var enabledChecked = draft ? draft.enabled : ch.enabled;
+      var apiKeyValue = draft ? draft.api_key : '';
       var placeholder = ch.has_key ? ('已保存 ••••' + ch.key_last4 + '（留空保持不变）') : '请输入 API Key';
       var test = state.testResults[ch.kind];
       var testHtml = '';
       if (test) {
         if (test.ok) {
-          testHtml = '<div class="test-result ok">' + esc(test.message || '连接成功') + (test.models && test.models.length ? '<div class="model-chips">' + test.models.map(function (id) {
-            return '<button type="button" class="model-chip" data-use-model="' + esc(id) + '" data-use-kind="' + esc(ch.kind) + '">+ ' + esc(id) + '</button>';
-          }).join('') + '</div>' : '') + '</div>';
+          testHtml = '<div class="test-result ok">' + esc(test.message || '连接成功') + (test.models && test.models.length ? ' <button type="button" class="btn sm" data-open-picker="' + esc(ch.kind) + '">选择模型加入系统</button>' : '') + '</div>';
         } else {
           testHtml = '<div class="test-result bad">' + esc(test.message || '连接失败') + '</div>';
         }
@@ -425,10 +448,10 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       html += '<form class="channel-card" data-channel-form="' + esc(ch.kind) + '">' +
         '<div class="channel-head"><div class="channel-title"><div class="kind-icon">' + esc(KIND_ICONS[ch.kind] || '★') + '</div><div><strong>' + esc(ch.label || KIND_LABELS[ch.kind]) + '</strong><small>' + count + ' 个已配置模型 · ' + (ch.updated_at ? '更新于 ' + fmtTime(ch.updated_at) : '尚未保存') + '</small></div></div>' +
         '<span class="status ' + st.cls + '">' + st.text + '</span></div>' +
-        '<label class="field"><span>接口地址（Base URL）</span><input name="base_url" type="url" value="' + esc(ch.base_url) + '" placeholder="https://api.example.com/v1" autocomplete="off"></label>' +
-        '<label class="field"><span>API Key</span><input name="api_key" type="password" value="" placeholder="' + esc(placeholder) + '" autocomplete="new-password"></label>' +
-        '<div class="channel-actions"><label class="switch"><input type="checkbox" name="enabled"' + (ch.enabled ? ' checked' : '') + '>启用该渠道</label><span class="channel-meta">OpenAI 兼容接口 · Bearer 鉴权</span></div>' +
-        '<div class="channel-actions"><button type="submit" class="btn primary" data-save-kind="' + esc(ch.kind) + '">保存配置</button><button type="button" class="btn" data-test-kind="' + esc(ch.kind) + '">测试连接</button></div>' +
+        '<label class="field"><span>接口地址（Base URL）</span><input name="base_url" type="url" value="' + esc(baseUrlValue) + '" placeholder="https://api.example.com/v1" autocomplete="off"></label>' +
+        '<label class="field"><span>API Key</span><input name="api_key" type="password" value="' + esc(apiKeyValue) + '" placeholder="' + esc(placeholder) + '" autocomplete="new-password"></label>' +
+        '<div class="channel-actions"><label class="switch"><input type="checkbox" name="enabled"' + (enabledChecked ? ' checked' : '') + '>启用该渠道</label><span class="channel-meta">OpenAI 兼容接口 · Bearer 鉴权</span></div>' +
+        '<div class="channel-actions"><button type="submit" class="btn primary" data-save-kind="' + esc(ch.kind) + '">保存配置</button><button type="button" class="btn" data-pull-kind="' + esc(ch.kind) + '">自动拉取模型</button><button type="button" class="btn" data-test-kind="' + esc(ch.kind) + '">测试连接</button></div>' +
         testHtml +
         '</form>';
     }
@@ -448,10 +471,19 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
         testChannel(this.getAttribute('data-test-kind'));
       });
     }
-    var chips = $('view-channels').querySelectorAll('[data-use-model]');
-    for (var c = 0; c < chips.length; c++) {
-      chips[c].addEventListener('click', function () {
-        openModelModal({ id: this.getAttribute('data-use-model'), kind: this.getAttribute('data-use-kind'), display_name: this.getAttribute('data-use-model'), cost: 1, enabled: true, sort_order: 100, notes: '' });
+    var pullButtons = $('view-channels').querySelectorAll('[data-pull-kind]');
+    for (var p = 0; p < pullButtons.length; p++) {
+      pullButtons[p].addEventListener('click', function () {
+        pullChannelModels(this.getAttribute('data-pull-kind'));
+      });
+    }
+    var pickerButtons = $('view-channels').querySelectorAll('[data-open-picker]');
+    for (var o = 0; o < pickerButtons.length; o++) {
+      pickerButtons[o].addEventListener('click', function () {
+        var kind = this.getAttribute('data-open-picker');
+        var result = state.testResults[kind];
+        if (result && result.models) state.pulledModels[kind] = result.models;
+        openModelPicker(kind);
       });
     }
   }
@@ -466,15 +498,21 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     };
   }
 
+  function rememberChannelDraft(kind, values) {
+    state.channelDrafts[kind] = { base_url: values.base_url, api_key: values.api_key, enabled: values.enabled };
+  }
+
   function saveChannelForm(form) {
     var kind = form.getAttribute('data-channel-form');
     var values = channelFormValues(kind);
     if (!values) return;
+    rememberChannelDraft(kind, values);
     var body = { base_url: values.base_url, enabled: values.enabled };
     if (values.api_key) body.api_key = values.api_key;
     var buttons = form.querySelectorAll('button');
     for (var i = 0; i < buttons.length; i++) buttons[i].disabled = true;
     api('/channels/' + kind, { method: 'PUT', body: body }).then(function () {
+      delete state.channelDrafts[kind];
       toast(KIND_LABELS[kind] + '配置已保存');
       return loadOverview();
     }).catch(function (err) {
@@ -486,6 +524,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
   function testChannel(kind) {
     var values = channelFormValues(kind);
     if (!values) return;
+    rememberChannelDraft(kind, values);
     var body = { base_url: values.base_url };
     if (values.api_key) body.api_key = values.api_key;
     state.testResults[kind] = { pending: true };
@@ -493,6 +532,7 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     if (btn) { btn.disabled = true; btn.textContent = '测试中…'; }
     api('/channels/' + kind + '/test', { method: 'POST', body: body }).then(function (res) {
       state.testResults[kind] = res;
+      if (res.ok) state.pulledModels[kind] = res.models || [];
       renderChannels();
       switchView(state.view);
     }).catch(function (err) {
@@ -500,6 +540,78 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       renderChannels();
       switchView(state.view);
     });
+  }
+
+  function pullChannelModels(kind) {
+    var values = channelFormValues(kind);
+    if (!values) return;
+    rememberChannelDraft(kind, values);
+    if (!values.base_url) { toast('请先填写接口地址', 'err'); return; }
+    var body = { base_url: values.base_url };
+    if (values.api_key) body.api_key = values.api_key;
+    var btn = document.querySelector('[data-pull-kind="' + kind + '"]');
+    if (btn) { btn.disabled = true; btn.textContent = '拉取中…'; }
+    var pulled = [];
+    api('/channels/' + kind + '/test', { method: 'POST', body: body }).then(function (res) {
+      if (!res.ok) throw new Error(res.message || '拉取模型失败');
+      pulled = res.models || [];
+      if (!pulled.length) throw new Error('连接成功，但上游没有返回可用模型');
+      state.testResults[kind] = res;
+      state.pulledModels[kind] = pulled;
+      var saveBody = { base_url: values.base_url, enabled: values.enabled };
+      if (values.api_key) saveBody.api_key = values.api_key;
+      return api('/channels/' + kind, { method: 'PUT', body: saveBody });
+    }).then(function () {
+      delete state.channelDrafts[kind];
+      toast(KIND_LABELS[kind] + '配置已保存，已拉取 ' + pulled.length + ' 个模型');
+      return loadOverview();
+    }).then(function () {
+      openModelPicker(kind);
+    }).catch(function (err) {
+      toast(err.message || '拉取模型失败', 'err');
+      renderChannels();
+      switchView(state.view);
+    });
+  }
+
+  function pullSavedChannelModels(kind) {
+    var channels = (state.overview && state.overview.channels) || [];
+    var ch = null;
+    for (var i = 0; i < channels.length; i++) if (channels[i].kind === kind) { ch = channels[i]; break; }
+    if (!ch || !ch.base_url || !ch.has_key) {
+      toast('请先在「渠道配置」填写并保存接口地址与 API Key', 'err');
+      return;
+    }
+    toast('正在从「' + (ch.label || KIND_LABELS[kind]) + '」拉取模型…');
+    api('/channels/' + kind + '/test', { method: 'POST', body: {} }).then(function (res) {
+      if (!res.ok) throw new Error(res.message || '拉取模型失败');
+      state.pulledModels[kind] = res.models || [];
+      if (!state.pulledModels[kind].length) throw new Error('该渠道没有返回可用模型');
+      openModelPicker(kind);
+    }).catch(function (err) {
+      toast(err.message || '拉取模型失败', 'err');
+    });
+  }
+
+  function openChannelPullChooser() {
+    var channels = (state.overview && state.overview.channels) || [];
+    var html = '<h2>自动拉取模型</h2><p class="modal-sub">选择要从哪个上游渠道拉取模型。拉取后可以勾选需要加入系统的模型；若渠道未配置，请先到「渠道配置」填写并保存接口地址与 API Key。</p><div class="channel-choice">';
+    for (var i = 0; i < channels.length; i++) {
+      var ch = channels[i];
+      var configured = Boolean(ch.base_url && ch.has_key);
+      var small = !configured ? '未配置接口地址或 API Key' : (!ch.enabled ? '已停用，仍可拉取' : '点击拉取模型列表');
+      html += '<button type="button" data-pick-channel="' + esc(ch.kind) + '"' + (configured ? '' : ' disabled') + '>' + esc(ch.label || KIND_LABELS[ch.kind]) + '<small>' + esc(small) + '</small></button>';
+    }
+    html += '</div><div class="modal-actions"><button type="button" class="btn ghost" data-modal-cancel>取消</button></div>';
+    openModal(html, false);
+    var buttons = $('modal-root').querySelectorAll('[data-pick-channel]');
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].addEventListener('click', function () {
+        var kind = this.getAttribute('data-pick-channel');
+        closeModal();
+        pullSavedChannelModels(kind);
+      });
+    }
   }
 
   function renderModels() {
@@ -526,9 +638,11 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
         '<td><div class="actions"><button type="button" class="btn sm" data-edit-model="' + esc(m.id) + '">编辑</button><button type="button" class="btn sm danger" data-del-model="' + esc(m.id) + '">删除</button></div></td>' +
         '</tr>';
     }
-    var html = '<div class="view-head"><div class="hint">模型 ID 会原样发送给对应渠道的接口；每个模型归属一个渠道，每次调用按设定额度预扣，失败自动退回。</div><button type="button" class="btn primary" id="add-model-btn">+ 新增模型</button></div>' +
-      '<div class="table-wrap">' + (rows ? '<table><thead><tr><th>渠道</th><th>模型 ID</th><th>显示名</th><th>每次扣额度</th><th>排序</th><th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="empty">还没有配置模型。点击右上角「新增模型」，为已配置好的渠道添加可用模型。</div>') + '</div>';
+    var html = '<div class="view-head"><div class="hint">模型 ID 会原样发送给对应渠道的接口；每个模型归属一个渠道，每次调用按设定额度预扣，失败自动退回。可先自动拉取模型再勾选加入，也可手动输入模型 ID。</div><div class="actions"><button type="button" class="btn" id="pull-models-btn">自动拉取模型</button><button type="button" class="btn primary" id="add-model-btn">+ 新增模型</button></div></div>' +
+      '<div class="table-wrap">' + (rows ? '<table><thead><tr><th>渠道</th><th>模型 ID</th><th>显示名</th><th>每次扣额度</th><th>排序</th><th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="empty">还没有配置模型。点击右上角「自动拉取模型」从上游勾选模型加入，或「新增模型」手动添加。</div>') + '</div>';
     $('view-models').innerHTML = html;
+    var pull = $('pull-models-btn');
+    if (pull) pull.addEventListener('click', openChannelPullChooser);
     var add = $('add-model-btn');
     if (add) add.addEventListener('click', function () { openModelModal(null); });
     var editButtons = $('view-models').querySelectorAll('[data-edit-model]');
@@ -553,6 +667,126 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     }
   }
 
+  function openModelPicker(kind) {
+    var ids = state.pulledModels[kind] || [];
+    var models = (state.overview && state.overview.models) || [];
+    var existing = {};
+    for (var i = 0; i < models.length; i++) existing[models[i].id] = models[i];
+    var already = 0;
+    var rows = '';
+    for (var j = 0; j < ids.length; j++) {
+      var id = ids[j];
+      var ex = existing[id];
+      if (ex) already++;
+      var exKind = ex && ex.modes && ex.modes[0] ? ex.modes[0] : '';
+      var badge = ex ? ('<span class="pill ok">已加入' + (exKind && exKind !== kind ? ' · ' + esc(KIND_LABELS[exKind] || exKind) : '') + '</span>') : '';
+      rows += '<label class="picker-row' + (ex ? ' is-added' : '') + '" data-model-row="' + esc(id.toLowerCase()) + '">' +
+        '<input type="checkbox" value="' + esc(id) + '"' + (ex ? ' disabled' : '') + '>' +
+        '<span class="model-id mono">' + esc(id) + '</span>' + badge + '</label>';
+    }
+    var label = KIND_LABELS[kind] || kind;
+    var html = '<h2>选择要加入系统的模型</h2>' +
+      '<p class="modal-sub">已从「' + esc(label) + '」拉取到 ' + ids.length + ' 个模型' + (already ? '，其中 ' + already + ' 个已加入' : '') + '。勾选需要开放给好友的模型，可搜索并全选。</p>' +
+      '<div class="picker-toolbar"><input type="search" id="model-picker-search" placeholder="搜索模型 ID"><label class="switch"><input type="checkbox" id="model-picker-all">全选可加入模型</label></div>' +
+      '<div class="picker-list" id="model-picker-list">' + (rows || '<div class="picker-empty">没有可选择的模型</div>') + '</div>' +
+      '<div class="modal-row" style="margin-top:14px"><label class="field"><span>统一每次调用扣除额度</span><input id="model-picker-cost" type="number" min="0" step="0.0001" value="1"></label><label class="field"><span>排序起始值</span><input id="model-picker-sort" type="number" step="1" value="100"></label></div>' +
+      '<p class="picker-note">加入后可在「模型与额度」中单独修改显示名、额度和排序。已加入的模型不会重复添加。</p>' +
+      '<div class="modal-actions"><button type="button" class="btn ghost" data-modal-cancel>取消</button><button type="button" class="btn primary" id="model-picker-submit" disabled>加入所选模型</button></div>';
+    openModal(html, true);
+    var search = $('model-picker-search');
+    var all = $('model-picker-all');
+    var list = $('model-picker-list');
+    var submit = $('model-picker-submit');
+    if (!list || !submit) return;
+    function visibleRows() {
+      var result = [];
+      var rowNodes = list.querySelectorAll('[data-model-row]');
+      for (var r = 0; r < rowNodes.length; r++) {
+        if (rowNodes[r].style.display !== 'none') result.push(rowNodes[r]);
+      }
+      return result;
+    }
+    function updatePickerState() {
+      var boxes = list.querySelectorAll('input[type="checkbox"]:not(:disabled)');
+      var checked = 0;
+      for (var b = 0; b < boxes.length; b++) if (boxes[b].checked) checked++;
+      var visible = visibleRows();
+      var enabledVisible = 0;
+      var checkedVisible = 0;
+      for (var v = 0; v < visible.length; v++) {
+        var box = visible[v].querySelector('input[type="checkbox"]');
+        if (box && !box.disabled) {
+          enabledVisible++;
+          if (box.checked) checkedVisible++;
+        }
+      }
+      if (all) {
+        all.disabled = enabledVisible === 0;
+        all.checked = enabledVisible > 0 && checkedVisible === enabledVisible;
+      }
+      submit.disabled = checked === 0;
+      submit.textContent = checked ? ('加入所选模型（' + checked + '）') : '加入所选模型';
+    }
+    if (search) search.addEventListener('input', function () {
+      var q = this.value.trim().toLowerCase();
+      var rowNodes = list.querySelectorAll('[data-model-row]');
+      for (var r = 0; r < rowNodes.length; r++) {
+        rowNodes[r].style.display = !q || rowNodes[r].getAttribute('data-model-row').indexOf(q) >= 0 ? '' : 'none';
+      }
+      updatePickerState();
+    });
+    if (all) all.addEventListener('change', function () {
+      var visible = visibleRows();
+      for (var v = 0; v < visible.length; v++) {
+        var box = visible[v].querySelector('input[type="checkbox"]');
+        if (box && !box.disabled) box.checked = all.checked;
+      }
+      updatePickerState();
+    });
+    list.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.type === 'checkbox') updatePickerState();
+    });
+    submit.addEventListener('click', function () {
+      var boxes = list.querySelectorAll('input[type="checkbox"]:checked:not(:disabled)');
+      var selected = [];
+      for (var b = 0; b < boxes.length; b++) selected.push(boxes[b].value);
+      if (!selected.length) return;
+      var cost = Number($('model-picker-cost').value);
+      if (!isFinite(cost) || cost < 0) { toast('每次调用扣除额度需为非负数字', 'err'); return; }
+      var sortStart = Number($('model-picker-sort').value);
+      if (!isFinite(sortStart)) sortStart = 100;
+      submit.disabled = true;
+      submit.textContent = '正在加入…';
+      var requests = [];
+      for (var s = 0; s < selected.length; s++) {
+        (function (id, index) {
+          requests.push(api('/models', { method: 'POST', body: {
+            id: id,
+            kind: kind,
+            display_name: id,
+            cost: cost,
+            sort_order: Math.round(sortStart) + index,
+            enabled: true,
+            notes: ''
+          } }).then(function () { return null; }).catch(function (err) { return id + '：' + (err.message || '加入失败'); }));
+        })(selected[s], s);
+      }
+      Promise.all(requests).then(function (results) {
+        var failures = [];
+        for (var x = 0; x < results.length; x++) if (results[x]) failures.push(results[x]);
+        var added = selected.length - failures.length;
+        closeModal();
+        if (added > 0) {
+          toast('已加入 ' + added + ' 个模型' + (failures.length ? '，' + failures.length + ' 个失败' : ''));
+        } else {
+          toast('加入失败：' + (failures[0] || '请稍后重试'), 'err');
+        }
+        return loadOverview();
+      });
+    });
+    updatePickerState();
+  }
+
   function openModal(html, wide) {
     $('modal-root').innerHTML = '<div class="modal-overlay" data-modal-overlay><div class="modal' + (wide ? ' wide' : '') + '" role="dialog" aria-modal="true">' + html + '</div></div>';
     var overlay = $('modal-root').querySelector('[data-modal-overlay]');
@@ -571,22 +805,101 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     var options = ['chat', 'image', 'video', 'audio'].map(function (k) {
       return '<option value="' + k + '"' + (kind === k ? ' selected' : '') + '>' + KIND_LABELS[k] + '</option>';
     }).join('');
+    var idFieldHtml = isEdit
+      ? '<label class="field"><span>模型 ID</span><input name="id" value="' + esc(current.id || '') + '" readonly></label>'
+      : '<label class="field"><span>模型 ID</span><select name="id_select" id="model-id-select"></select><input name="id_manual" id="model-id-manual" placeholder="手动输入上游模型 ID" hidden><div class="model-id-tools"><button type="button" class="btn sm" id="model-id-refresh">自动拉取模型列表</button><small id="model-id-status"></small></div></label>';
     openModal(
-      '<h2>' + (isEdit ? '编辑模型' : '新增模型') + '</h2><p class="modal-sub">模型 ID 需与渠道上游接口中的模型名称一致，例如 gpt-5.4、gpt-image-1。</p>' +
+      '<h2>' + (isEdit ? '编辑模型' : '新增模型') + '</h2><p class="modal-sub">' + (isEdit ? '模型 ID 需与渠道上游接口中的模型名称一致。' : '选择所属渠道后会自动拉取可选模型，直接选择即可；拉取失败或没有列表时可手动输入模型 ID。') + '</p>' +
       '<form id="model-form">' +
-        '<div class="modal-row"><label class="field"><span>所属渠道</span><select name="kind">' + options + '</select></label><label class="field"><span>模型 ID</span><input name="id" value="' + esc(current.id || '') + '" ' + (isEdit ? 'readonly' : '') + ' placeholder="例如 gpt-5.4" required></label></div>' +
+        '<div class="modal-row"><label class="field"><span>所属渠道</span><select name="kind"' + (isEdit ? '' : ' id="model-kind-select"') + '>' + options + '</select></label>' + idFieldHtml + '</div>' +
         '<div class="modal-row"><label class="field"><span>显示名称</span><input name="display_name" value="' + esc(current.display_name || '') + '" placeholder="留空则使用模型 ID"></label><label class="field"><span>每次调用扣除额度</span><input name="cost" type="number" min="0" step="0.0001" value="' + esc(fmtNum(current.cost === undefined ? 1 : current.cost)) + '" required></label></div>' +
         '<div class="modal-row"><label class="field"><span>排序（越小越靠前）</span><input name="sort_order" type="number" step="1" value="' + esc(current.sort_order === undefined ? 100 : current.sort_order) + '"></label><label class="field"><span>状态</span><select name="enabled"><option value="true"' + (current.enabled !== false ? ' selected' : '') + '>启用</option><option value="false"' + (current.enabled === false ? ' selected' : '') + '>停用</option></select></label></div>' +
         '<label class="field"><span>备注（可选）</span><input name="notes" value="' + esc(current.notes || '') + '" placeholder="例如：画质高、适合海报"></label>' +
         '<div class="modal-actions"><button type="button" class="btn ghost" data-modal-cancel>取消</button><button type="submit" class="btn primary" id="model-save-btn">保存模型</button></div>' +
       '</form>', false);
+
+    if (!isEdit) {
+      var kindSelect = $('model-kind-select');
+      var idSelect = $('model-id-select');
+      var idManual = $('model-id-manual');
+      var status = $('model-id-status');
+      var refresh = $('model-id-refresh');
+      if (kindSelect && idSelect && idManual && status && refresh) {
+        var syncManual = function () {
+          var isManual = idSelect.value === '__manual__';
+          idManual.hidden = !isManual;
+          if (isManual && !idManual.value) idManual.focus();
+        };
+        idSelect.addEventListener('change', syncManual);
+        var populate = function (ids, message) {
+          var models = (state.overview && state.overview.models) || [];
+          var existing = {};
+          for (var m = 0; m < models.length; m++) existing[models[m].id] = models[m];
+          var fresh = [];
+          for (var i = 0; i < (ids || []).length; i++) if (!existing[ids[i]]) fresh.push(ids[i]);
+          if (fresh.length) {
+            var opts = '<option value="">请选择模型</option>';
+            for (var f = 0; f < fresh.length; f++) opts += '<option value="' + esc(fresh[f]) + '">' + esc(fresh[f]) + '</option>';
+            opts += '<option value="__manual__">手动输入模型 ID…</option>';
+            idSelect.innerHTML = opts;
+            idSelect.value = '';
+            status.textContent = message || ('共拉取 ' + (ids || []).length + ' 个，可加入 ' + fresh.length + ' 个');
+            idManual.hidden = true;
+          } else {
+            idSelect.innerHTML = '<option value="__manual__">手动输入模型 ID…</option>';
+            idSelect.value = '__manual__';
+            status.textContent = message || ((ids && ids.length) ? '拉取到的模型都已加入系统' : '暂无可选模型，可手动输入模型 ID');
+            idManual.hidden = false;
+          }
+          idSelect.disabled = false;
+          refresh.disabled = false;
+        };
+        var loadKindModels = function (k, force) {
+          idSelect.disabled = false;
+          refresh.disabled = false;
+          var channelList = (state.overview && state.overview.channels) || [];
+          var ch = null;
+          for (var c = 0; c < channelList.length; c++) if (channelList[c].kind === k) { ch = channelList[c]; break; }
+          if (!ch || !ch.base_url || !ch.has_key) {
+            populate([], '请先在「渠道配置」填写并保存接口地址与 API Key，或手动输入模型 ID');
+            return;
+          }
+          if (!force && state.pulledModels[k]) {
+            populate(state.pulledModels[k], '');
+            return;
+          }
+          status.textContent = '正在自动拉取模型列表…';
+          idSelect.disabled = true;
+          refresh.disabled = true;
+          api('/channels/' + k + '/test', { method: 'POST', body: {} }).then(function (res) {
+            if (kindSelect.value !== k) return;
+            if (!res.ok) throw new Error(res.message || '自动拉取失败');
+            state.pulledModels[k] = res.models || [];
+            populate(state.pulledModels[k], '');
+          }).catch(function (err) {
+            if (kindSelect.value !== k) return;
+            populate([], '自动拉取失败：' + (err.message || '请检查渠道配置') + '，可手动输入模型 ID');
+          });
+        };
+        kindSelect.addEventListener('change', function () { loadKindModels(kindSelect.value, false); });
+        refresh.addEventListener('click', function () { loadKindModels(kindSelect.value, true); });
+        loadKindModels(kindSelect.value, false);
+      }
+    }
+
     $('model-form').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var form = this;
       var btn = $('model-save-btn');
+      var id = current.id;
+      if (!isEdit) {
+        var picked = form.querySelector('[name="id_select"]').value;
+        id = picked === '__manual__' ? form.querySelector('[name="id_manual"]').value.trim() : picked;
+        if (!id) { toast('请选择或填写模型 ID', 'err'); return; }
+      }
       btn.disabled = true;
       var body = {
-        id: form.querySelector('[name="id"]').value.trim(),
+        id: id,
         kind: form.querySelector('[name="kind"]').value,
         display_name: form.querySelector('[name="display_name"]').value.trim(),
         cost: Number(form.querySelector('[name="cost"]').value),
@@ -820,6 +1133,8 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     clearSession();
     state.overview = null;
     state.testResults = {};
+    state.channelDrafts = {};
+    state.pulledModels = {};
     showLogin();
   });
   document.addEventListener('keydown', function (ev) {
