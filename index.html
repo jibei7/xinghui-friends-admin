@@ -189,6 +189,8 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       <button type="button" data-view="channels" class="active"><span class="ico">◈</span>渠道配置</button>
       <button type="button" data-view="models"><span class="ico">✦</span>模型与额度</button>
       <button type="button" data-view="users"><span class="ico">◉</span>用户管理</button>
+      <button type="button" data-view="announcements"><span class="ico">◌</span>公告管理</button>
+      <button type="button" data-view="releases"><span class="ico">⇪</span>应用更新</button>
     </nav>
     <div class="side-foot">
       <div class="side-user"><div class="avatar" id="admin-avatar">A</div><div><strong id="admin-name">管理员</strong><span>Owner · 管理员</span></div></div>
@@ -203,6 +205,8 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     <section id="view-channels" class="view"></section>
     <section id="view-models" class="view" hidden></section>
     <section id="view-users" class="view" hidden></section>
+    <section id="view-announcements" class="view" hidden></section>
+    <section id="view-releases" class="view" hidden></section>
   </main>
 </div>
 <div id="modal-root"></div>
@@ -246,6 +250,13 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       var d = new Date(value);
       return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
     } catch (e) { return String(value); }
+  }
+  function fmtSize(bytes) {
+    var n = Number(bytes || 0);
+    if (!isFinite(n) || n <= 0) return '-';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(2) + ' MB';
   }
 
   function toast(message, type) {
@@ -395,6 +406,8 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     renderChannels();
     renderModels();
     renderUsers();
+    renderAnnouncements();
+    renderReleases();
     switchView(state.view);
   }
 
@@ -403,12 +416,14 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
     var titles = {
       channels: ['渠道配置', '管理文本、生图、视频、音频四个上游 API 渠道与密钥'],
       models: ['模型与额度', '设置开放给好友的模型、显示名与每次调用扣除的额度'],
-      users: ['用户管理', '创建好友账号、发放或扣减额度、重置额度、停用账号并查看额度流水']
+      users: ['用户管理', '创建好友账号、发放或扣减额度、重置额度、停用账号并查看额度流水'],
+      announcements: ['公告管理', '发布公告后会随好友端同步推送到软件内弹窗，好友关闭后不再重复打扰'],
+      releases: ['应用更新', '上传并发布星绘 Orbit 新版本 APK，好友端检测到更高 versionCode 后会提示更新']
     };
     var meta = titles[view] || titles.channels;
     $('view-title').textContent = meta[0];
     $('view-sub').textContent = meta[1];
-    var views = ['channels', 'models', 'users'];
+    var views = ['channels', 'models', 'users', 'announcements', 'releases'];
     for (var i = 0; i < views.length; i++) {
       $('view-' + views[i]).hidden = views[i] !== view;
     }
@@ -922,6 +937,254 @@ tbody tr:hover{background:rgba(255,255,255,.028)}
       }).catch(function (err) {
         toast(err.message || '保存失败', 'err');
         btn.disabled = false;
+      });
+    });
+  }
+
+  function previewText(value, max) {
+    var text = String(value || '').replace(/\s+/g, ' ').trim();
+    if (text.length <= max) return text;
+    return text.slice(0, max) + '…';
+  }
+
+  function renderAnnouncements() {
+    var overview = state.overview;
+    if (!overview) return;
+    var list = overview.announcements || [];
+    var rows = '';
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      rows += '<tr>' +
+        '<td><strong>' + esc(a.title) + '</strong></td>' +
+        '<td><span class="pill ' + (a.published ? 'ok' : 'muted') + '">' + (a.published ? '已发布' : '草稿') + '</span></td>' +
+        '<td>' + esc(previewText(a.content, 42) || '-') + '</td>' +
+        '<td>' + (a.published_at ? fmtTime(a.published_at) : '-') + '</td>' +
+        '<td>' + fmtTime(a.updated_at) + '</td>' +
+        '<td><div class="actions"><button type="button" class="btn sm" data-edit-announcement="' + esc(a.id) + '">编辑</button>' +
+          '<button type="button" class="btn sm" data-toggle-announcement="' + esc(a.id) + '">' + (a.published ? '下架' : '发布') + '</button>' +
+          '<button type="button" class="btn sm danger" data-del-announcement="' + esc(a.id) + '">删除</button></div></td>' +
+        '</tr>';
+    }
+    var html = '<div class="view-head"><div class="hint">好友端只展示最新发布的一条公告；同一公告关闭后不再重复弹出，发布新公告后会再次弹窗提醒。</div><div class="actions"><button type="button" class="btn primary" id="add-announcement-btn">+ 发布公告</button></div></div>' +
+      '<div class="table-wrap">' + (rows ? '<table><thead><tr><th>标题</th><th>状态</th><th>内容预览</th><th>发布时间</th><th>更新时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="empty">还没有公告。点击右上角「发布公告」给好友端发送第一条通知。</div>') + '</div>';
+    $('view-announcements').innerHTML = html;
+    $('add-announcement-btn').addEventListener('click', function () { openAnnouncementModal(null); });
+    var editButtons = $('view-announcements').querySelectorAll('[data-edit-announcement]');
+    for (var e = 0; e < editButtons.length; e++) {
+      editButtons[e].addEventListener('click', function () {
+        var id = this.getAttribute('data-edit-announcement');
+        for (var k = 0; k < list.length; k++) if (String(list[k].id) === String(id)) { openAnnouncementModal(list[k]); break; }
+      });
+    }
+    var toggleButtons = $('view-announcements').querySelectorAll('[data-toggle-announcement]');
+    for (var t = 0; t < toggleButtons.length; t++) {
+      toggleButtons[t].addEventListener('click', function () {
+        var id = this.getAttribute('data-toggle-announcement');
+        for (var k = 0; k < list.length; k++) {
+          if (String(list[k].id) === String(id)) {
+            var item = list[k];
+            api('/announcements', { method: 'POST', body: { id: item.id, title: item.title, content: item.content, published: !item.published } }).then(function () {
+              toast(item.published ? '公告已下架' : '公告已发布');
+              return loadOverview();
+            }).catch(function (err) { toast(err.message || '操作失败', 'err'); });
+            break;
+          }
+        }
+      });
+    }
+    var delButtons = $('view-announcements').querySelectorAll('[data-del-announcement]');
+    for (var d = 0; d < delButtons.length; d++) {
+      delButtons[d].addEventListener('click', function () {
+        var id = this.getAttribute('data-del-announcement');
+        if (!confirm('确定删除这条公告吗？删除后无法恢复。')) return;
+        api('/announcements/' + encodeURIComponent(id), { method: 'DELETE' }).then(function () {
+          toast('公告已删除');
+          return loadOverview();
+        }).catch(function (err) { toast(err.message || '删除失败', 'err'); });
+      });
+    }
+  }
+
+  function openAnnouncementModal(item) {
+    var isEdit = Boolean(item && item.id);
+    var current = item || { title: '', content: '', published: true };
+    openModal(
+      '<h2>' + (isEdit ? '编辑公告' : '发布公告') + '</h2><p class="modal-sub">发布后好友端会在下一次同步（最长约 15 秒）收到弹窗；同一公告好友关闭后不再重复弹出。</p>' +
+      '<form id="announcement-form">' +
+        '<label class="field"><span>公告标题</span><input name="title" maxlength="120" value="' + esc(current.title || '') + '" placeholder="例如：星绘 Orbit 0.2.0 更新说明" required></label>' +
+        '<label class="field"><span>公告内容</span><textarea name="content" rows="8" maxlength="20000" placeholder="支持换行，建议写清楚更新内容或使用提示">' + esc(current.content || '') + '</textarea></label>' +
+        '<label class="field"><span>发布状态</span><select name="published"><option value="true"' + (current.published !== false ? ' selected' : '') + '>立即发布</option><option value="false"' + (current.published === false ? ' selected' : '') + '>保存为草稿</option></select></label>' +
+        '<div class="modal-actions"><button type="button" class="btn ghost" data-modal-cancel>取消</button><button type="submit" class="btn primary" id="announcement-save-btn">' + (isEdit ? '保存修改' : '发布公告') + '</button></div>' +
+      '</form>', true);
+    $('announcement-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var form = this;
+      var btn = $('announcement-save-btn');
+      var body = {
+        title: form.querySelector('[name="title"]').value.trim(),
+        content: form.querySelector('[name="content"]').value.trim(),
+        published: form.querySelector('[name="published"]').value === 'true'
+      };
+      if (!body.title) { toast('请填写公告标题', 'err'); return; }
+      if (isEdit) body.id = current.id;
+      btn.disabled = true;
+      api('/announcements', { method: 'POST', body: body }).then(function () {
+        closeModal();
+        toast(isEdit ? '公告已保存' : (body.published ? '公告已发布' : '公告草稿已保存'));
+        return loadOverview();
+      }).catch(function (err) {
+        toast(err.message || '保存失败', 'err');
+        btn.disabled = false;
+      });
+    });
+  }
+
+  function renderReleases() {
+    var overview = state.overview;
+    if (!overview) return;
+    var list = overview.versions || [];
+    var rows = '';
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      rows += '<tr>' +
+        '<td><strong>' + esc(v.version_name) + '</strong></td>' +
+        '<td class="mono">' + esc(v.version_code) + '</td>' +
+        '<td><span class="pill ' + (v.published ? 'ok' : 'muted') + '">' + (v.published ? '已发布' : '已下架') + '</span></td>' +
+        '<td>' + esc(fmtSize(v.apk_size)) + '</td>' +
+        '<td>' + esc(previewText(v.release_notes, 36) || '-') + '</td>' +
+        '<td>' + fmtTime(v.updated_at) + '</td>' +
+        '<td><div class="actions"><button type="button" class="btn sm" data-edit-version="' + esc(v.version_code) + '">编辑</button>' +
+          '<button type="button" class="btn sm" data-toggle-version="' + esc(v.version_code) + '">' + (v.published ? '下架' : '发布') + '</button>' +
+          '<button type="button" class="btn sm danger" data-del-version="' + esc(v.version_code) + '">删除</button></div></td>' +
+        '</tr>';
+    }
+    var html = '<div class="view-head"><div class="hint">客户端会比较 versionCode 与已安装版本，更高时提示更新；请使用同一签名打包并递增 versionCode，APK 最大 50 MB。</div><div class="actions"><button type="button" class="btn primary" id="add-release-btn">+ 上传新版本</button></div></div>' +
+      '<div class="table-wrap">' + (rows ? '<table><thead><tr><th>版本名称</th><th>versionCode</th><th>状态</th><th>APK 大小</th><th>更新说明</th><th>更新时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="empty">还没有发布过版本。点击右上角「上传新版本」上传 APK 并填写版本信息。</div>') + '</div>';
+    $('view-releases').innerHTML = html;
+    $('add-release-btn').addEventListener('click', function () { openVersionModal(null); });
+    var editButtons = $('view-releases').querySelectorAll('[data-edit-version]');
+    for (var e = 0; e < editButtons.length; e++) {
+      editButtons[e].addEventListener('click', function () {
+        var code = Number(this.getAttribute('data-edit-version'));
+        for (var k = 0; k < list.length; k++) if (Number(list[k].version_code) === code) { openVersionModal(list[k]); break; }
+      });
+    }
+    var toggleButtons = $('view-releases').querySelectorAll('[data-toggle-version]');
+    for (var t = 0; t < toggleButtons.length; t++) {
+      toggleButtons[t].addEventListener('click', function () {
+        var code = Number(this.getAttribute('data-toggle-version'));
+        for (var k = 0; k < list.length; k++) {
+          if (Number(list[k].version_code) === code) {
+            var item = list[k];
+            api('/versions', { method: 'POST', body: {
+              version_code: item.version_code,
+              version_name: item.version_name,
+              release_notes: item.release_notes || '',
+              apk_path: item.apk_path,
+              apk_size: item.apk_size,
+              published: !item.published
+            } }).then(function () {
+              toast(item.published ? '版本已下架' : '版本已发布');
+              return loadOverview();
+            }).catch(function (err) { toast(err.message || '操作失败', 'err'); });
+            break;
+          }
+        }
+      });
+    }
+    var delButtons = $('view-releases').querySelectorAll('[data-del-version]');
+    for (var d = 0; d < delButtons.length; d++) {
+      delButtons[d].addEventListener('click', function () {
+        var code = this.getAttribute('data-del-version');
+        if (!confirm('确定删除版本 ' + code + ' 吗？对应的 APK 也会从存储桶删除，无法恢复。')) return;
+        api('/versions/' + encodeURIComponent(code), { method: 'DELETE' }).then(function () {
+          toast('版本已删除');
+          return loadOverview();
+        }).catch(function (err) { toast(err.message || '删除失败', 'err'); });
+      });
+    }
+  }
+
+  function openVersionModal(item) {
+    var isEdit = Boolean(item && item.version_code);
+    var current = item || { version_name: '', version_code: '', release_notes: '', published: true, apk_path: '', apk_size: 0 };
+    openModal(
+      '<h2>' + (isEdit ? '编辑版本 ' + esc(current.version_name) : '上传新版本') + '</h2><p class="modal-sub">' + (isEdit ? '修改版本信息或上下架状态，不会重新上传 APK。' : 'APK 会直接上传到 Supabase Storage 的 friends-releases 存储桶；发布后好友端下一次同步即可检测到。') + '</p>' +
+      '<form id="version-form">' +
+        '<div class="modal-row"><label class="field"><span>版本名称</span><input name="version_name" maxlength="40" value="' + esc(current.version_name || '') + '" placeholder="例如 0.2.0" required></label><label class="field"><span>versionCode（必须递增）</span><input name="version_code" type="number" min="1" step="1" value="' + esc(current.version_code || '') + '"' + (isEdit ? ' readonly' : '') + ' required></label></div>' +
+        (isEdit
+          ? '<label class="field"><span>当前 APK</span><input value="' + esc(current.apk_path + ' · ' + fmtSize(current.apk_size)) + '" readonly></label>'
+          : '<label class="field"><span>APK 安装包（最大 50 MB）</span><input name="apk_file" type="file" accept=".apk,application/vnd.android.package-archive" required><small>请上传使用 xinghui-release.jks 同一签名打包的 APK，否则客户端校验会拒绝安装。</small></label>') +
+        '<label class="field"><span>更新说明</span><textarea name="release_notes" rows="6" maxlength="20000" placeholder="支持换行，会显示在客户端更新弹窗中">' + esc(current.release_notes || '') + '</textarea></label>' +
+        '<label class="field"><span>发布状态</span><select name="published"><option value="true"' + (current.published !== false ? ' selected' : '') + '>发布（客户端可检测到）</option><option value="false"' + (current.published === false ? ' selected' : '') + '>暂不发布</option></select></label>' +
+        '<div class="modal-actions"><button type="button" class="btn ghost" data-modal-cancel>取消</button><button type="submit" class="btn primary" id="version-save-btn">' + (isEdit ? '保存修改' : '上传并发布') + '</button></div>' +
+      '</form>', true);
+    $('version-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var form = this;
+      var btn = $('version-save-btn');
+      var versionName = form.querySelector('[name="version_name"]').value.trim();
+      var versionCode = Number(form.querySelector('[name="version_code"]').value);
+      var releaseNotes = form.querySelector('[name="release_notes"]').value.trim();
+      var published = form.querySelector('[name="published"]').value === 'true';
+      if (!versionName) { toast('请填写版本名称', 'err'); return; }
+      if (!isFinite(versionCode) || Math.floor(versionCode) !== versionCode || versionCode <= 0) { toast('versionCode 必须是正整数', 'err'); return; }
+      btn.disabled = true;
+      if (isEdit) {
+        btn.textContent = '保存中…';
+        api('/versions', { method: 'POST', body: {
+          version_code: current.version_code,
+          version_name: versionName,
+          release_notes: releaseNotes,
+          apk_path: current.apk_path,
+          apk_size: current.apk_size,
+          published: published
+        } }).then(function () {
+          closeModal();
+          toast('版本信息已保存');
+          return loadOverview();
+        }).catch(function (err) {
+          toast(err.message || '保存失败', 'err');
+          btn.disabled = false;
+          btn.textContent = '保存修改';
+        });
+        return;
+      }
+      var fileInput = form.querySelector('[name="apk_file"]');
+      var file = fileInput && fileInput.files && fileInput.files[0];
+      if (!file) { toast('请选择 APK 安装包', 'err'); btn.disabled = false; return; }
+      if (!/\.apk$/i.test(file.name)) { toast('只能上传 .apk 文件', 'err'); btn.disabled = false; return; }
+      if (file.size <= 0 || file.size > 50 * 1024 * 1024) { toast('APK 大小必须在 1 字节到 50 MB 之间', 'err'); btn.disabled = false; return; }
+      btn.textContent = '上传 APK 中…';
+      api('/versions/upload-url', { method: 'POST', body: { filename: file.name, version_code: versionCode } }).then(function (upload) {
+        return fetch(upload.signedUrl, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/vnd.android.package-archive', 'x-upsert': 'true' },
+          body: file
+        }).then(function (res) {
+          if (!res.ok) {
+            return res.text().then(function (text) {
+              throw new Error('APK 上传失败（' + res.status + '）' + (text ? '：' + previewText(text, 120) : ''));
+            });
+          }
+          btn.textContent = '保存版本信息…';
+          return api('/versions', { method: 'POST', body: {
+            version_code: versionCode,
+            version_name: versionName,
+            release_notes: releaseNotes,
+            apk_path: upload.path,
+            apk_size: file.size,
+            published: published
+          } });
+        });
+      }).then(function () {
+        closeModal();
+        toast(published ? '版本已上传并发布' : '版本已上传并保存');
+        return loadOverview();
+      }).catch(function (err) {
+        toast(err.message || '上传失败', 'err');
+        btn.disabled = false;
+        btn.textContent = '上传并发布';
       });
     });
   }
